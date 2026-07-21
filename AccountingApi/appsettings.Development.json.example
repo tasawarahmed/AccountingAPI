@@ -1,0 +1,8 @@
+{
+  "ConnectionStrings": {
+    "Default": "Server=localhost,1433;Database=AccountingDB;User Id=sa;Password=YourStrong!Passw0rd;TrustServerCertificate=True;"
+  },
+  "Jwt": {
+    "SigningKey": "REPLACE-WITH-A-RANDOM-SECRET-AT-LEAST-32-CHARACTERS-LONG"
+  }
+}

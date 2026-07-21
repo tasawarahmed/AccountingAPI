@@ -1,0 +1,151 @@
+using System.Text;
+using AccountingApi.Common;
+using AccountingApi.Data;
+using AccountingApi.Migrations;
+using AccountingApi.Security;
+using AccountingApi.Services;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi.Models;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// ---------------------------------------------------------------------
+// Fail fast: refuse to start without the secrets it needs. Both are
+// deliberately absent from appsettings.json -- see README.md
+// "Configuration & secrets" for how to supply them.
+// ---------------------------------------------------------------------
+var connectionString = builder.Configuration.GetConnectionString("Default");
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException(
+        "ConnectionStrings:Default is not configured. Set it via the ConnectionStrings__Default " +
+        "environment variable, 'dotnet user-secrets set ConnectionStrings:Default \"...\"', or a " +
+        "git-ignored appsettings.Development.json (copy appsettings.Development.json.example to get started). " +
+        "See README.md - Configuration & secrets.");
+}
+
+var jwtSigningKey = builder.Configuration["Jwt:SigningKey"];
+if (string.IsNullOrWhiteSpace(jwtSigningKey) || Encoding.UTF8.GetByteCount(jwtSigningKey) < 32)
+{
+    throw new InvalidOperationException(
+        "Jwt:SigningKey is not configured or is shorter than 32 bytes. Set it via the Jwt__SigningKey " +
+        "environment variable or 'dotnet user-secrets set Jwt:SigningKey \"...\"'. " +
+        "See README.md - Configuration & secrets.");
+}
+
+var jwtIssuer = builder.Configuration["Jwt:Issuer"] ?? "AccountingApi";
+var jwtAudience = builder.Configuration["Jwt:Audience"] ?? "AccountingApi.Clients";
+
+// ---------------------------------------------------------------------
+// Services
+// ---------------------------------------------------------------------
+builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection("Jwt"));
+
+builder.Services.AddSingleton<IDbConnectionFactory, SqlDbConnectionFactory>();
+builder.Services.AddSingleton<IJwtTokenService, JwtTokenService>();
+builder.Services.AddSingleton<MigrationRunner>();
+
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentUser, CurrentUser>();
+
+builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<IBranchService, BranchService>();
+builder.Services.AddScoped<ICostCenterService, CostCenterService>();
+builder.Services.AddScoped<IPartyService, PartyService>();
+builder.Services.AddScoped<IRoleService, RoleService>();
+builder.Services.AddScoped<IUserService, UserService>();
+builder.Services.AddScoped<IAccountService, AccountService>();
+builder.Services.AddScoped<IPeriodService, PeriodService>();
+builder.Services.AddScoped<IJobService, JobService>();
+builder.Services.AddScoped<IJournalEntryService, JournalEntryService>();
+builder.Services.AddScoped<IMaterialService, MaterialService>();
+builder.Services.AddScoped<IChequeService, ChequeService>();
+builder.Services.AddScoped<IInterUnitTransferService, InterUnitTransferService>();
+builder.Services.AddScoped<IReportService, ReportService>();
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtIssuer,
+            ValidateAudience = true,
+            ValidAudience = jwtAudience,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSigningKey)),
+            ClockSkew = TimeSpan.FromSeconds(30),
+        };
+    });
+
+// Dynamic permission policies -- see Security/PermissionAuthorization.cs.
+// New permission codes in the Permissions table never require a Program.cs change.
+builder.Services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
+builder.Services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
+builder.Services.AddAuthorization();
+
+builder.Services.AddControllers();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "Accounting API",
+        Version = "v1",
+        Description = "Plug-and-play accounting & job-costing API -- JWT auth, permission-based " +
+                      "authorization, multi-branch double-entry ledger, job costing, materials, and cheques.",
+    });
+
+    var securityScheme = new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        In = ParameterLocation.Header,
+        Description = "Paste just the access token -- Swagger UI adds the 'Bearer ' prefix automatically.",
+        Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" },
+    };
+    options.AddSecurityDefinition("Bearer", securityScheme);
+    options.AddSecurityRequirement(new OpenApiSecurityRequirement { { securityScheme, Array.Empty<string>() } });
+});
+
+var app = builder.Build();
+
+// ---------------------------------------------------------------------
+// Startup: bring the database up to date before serving any traffic.
+// Checks current schema state and applies any pending numbered scripts.
+// ---------------------------------------------------------------------
+if (app.Configuration.GetValue("MigrationRunner:RunOnStartup", true))
+{
+    var migrationRunner = app.Services.GetRequiredService<MigrationRunner>();
+    try
+    {
+        await migrationRunner.RunAsync();
+    }
+    catch (Exception ex)
+    {
+        app.Services.GetRequiredService<ILogger<Program>>()
+            .LogCritical(ex, "Database migration failed on startup. Refusing to start.");
+        throw;
+    }
+}
+
+// ---------------------------------------------------------------------
+// Middleware pipeline
+// ---------------------------------------------------------------------
+app.UseApiExceptionHandling();
+
+app.UseSwagger();
+app.UseSwaggerUI(options => options.SwaggerEndpoint("/swagger/v1/swagger.json", "Accounting API v1"));
+
+app.UseHttpsRedirection();
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapControllers();
+
+app.Run();

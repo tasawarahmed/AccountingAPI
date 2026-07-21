@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AccountingApi", "AccountingApi\AccountingApi.csproj", "{03221A10-75AB-46BA-A985-EBC19DA84C26}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{03221A10-75AB-46BA-A985-EBC19DA84C26}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{03221A10-75AB-46BA-A985-EBC19DA84C26}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{03221A10-75AB-46BA-A985-EBC19DA84C26}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{03221A10-75AB-46BA-A985-EBC19DA84C26}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {EDDF54AF-3B91-4659-A9B0-C01A361A24A6}
+	EndGlobalSection
+EndGlobal
