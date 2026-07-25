@@ -302,8 +302,8 @@ public class MaterialService : IMaterialService
     {
         var newId = await conn.QuerySingleAsync<int>(
             @"INSERT INTO MaterialTransactions (JournalEntryLineId, TransactionDate, ItemId, BranchId, CostCenterId, JobId, TransactionType, QtyIn, QtyOut, UnitCost)
-              OUTPUT INSERTED.MaterialTransactionId
-              VALUES (@journalEntryLineId, @transactionDate, @itemId, @branchId, @costCenterId, @jobId, @transactionType, @qtyIn, @qtyOut, @unitCost)",
+              VALUES (@journalEntryLineId, @transactionDate, @itemId, @branchId, @costCenterId, @jobId, @transactionType, @qtyIn, @qtyOut, @unitCost);
+              SELECT CAST(SCOPE_IDENTITY() AS INT);",
             new { journalEntryLineId, transactionDate, itemId, branchId, costCenterId, jobId, transactionType, qtyIn, qtyOut, unitCost });
 
         string? jobName = null;

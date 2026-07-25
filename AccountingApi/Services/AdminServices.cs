@@ -47,12 +47,26 @@ public class BranchService : IBranchService
 
         var companyId = await conn.QuerySingleAsync<int>("SELECT TOP 1 CompanyId FROM Company");
 
+        var codeExists = await conn.QuerySingleAsync<int>(
+            "SELECT COUNT(1) FROM Branches WHERE CompanyId = @companyId AND BranchCode = @BranchCode",
+            new { companyId, request.BranchCode });
+        if (codeExists > 0) throw new ConflictException($"Branch code '{request.BranchCode}' is already in use.");
+
         var newId = await conn.QuerySingleAsync<int>(
             @"INSERT INTO Branches (CompanyId, BranchCode, BranchName, Address, Email, ContactPerson, ContactNumber, IsHeadOffice)
               OUTPUT INSERTED.BranchId
               VALUES (@companyId, @BranchCode, @BranchName, @Address, @Email, @ContactPerson, @ContactNumber, @IsHeadOffice)",
-            new { companyId, request.BranchCode, request.BranchName, request.Address, request.Email,
-                  request.ContactPerson, request.ContactNumber, request.IsHeadOffice });
+            new
+            {
+                companyId,
+                request.BranchCode,
+                request.BranchName,
+                request.Address,
+                request.Email,
+                request.ContactPerson,
+                request.ContactNumber,
+                request.IsHeadOffice
+            });
 
         return await GetAsync(newId, ct);
     }
@@ -64,8 +78,16 @@ public class BranchService : IBranchService
             @"UPDATE Branches SET BranchName = @BranchName, Address = @Address, Email = @Email,
                      ContactPerson = @ContactPerson, ContactNumber = @ContactNumber, IsActive = @IsActive
               WHERE BranchId = @branchId",
-            new { branchId, request.BranchName, request.Address, request.Email,
-                  request.ContactPerson, request.ContactNumber, request.IsActive });
+            new
+            {
+                branchId,
+                request.BranchName,
+                request.Address,
+                request.Email,
+                request.ContactPerson,
+                request.ContactNumber,
+                request.IsActive
+            });
 
         if (rows == 0) throw NotFoundException.For("Branch", branchId);
         return await GetAsync(branchId, ct);

@@ -165,7 +165,7 @@ public class ReportService : IReportService
                JOIN JournalEntries je ON je.JournalEntryId = jel.JournalEntryId
                JOIN ChartOfAccounts a ON a.AccountId = jel.AccountId
                JOIN AccountTypes t ON t.AccountTypeId = a.AccountTypeId
-               WHERE {PostedOrReversed} AND je.EntryDate <= @asOfDate AND t.TypeName IN ('Asset', 'Liability', 'Equity')
+               WHERE {PostedOrReversed} AND je.EntryDate <= @asOfDate AND t.TypeName IN ('Asset', 'Liability', 'Equity', 'Revenue', 'Expense')
                GROUP BY a.AccountId, a.AccountName, t.TypeName
                HAVING SUM(jel.DebitAmount) <> SUM(jel.CreditAmount)",
             new { asOfDate });
@@ -176,6 +176,18 @@ public class ReportService : IReportService
             .Select(r => new BalanceSheetRow(r.AccountId, r.AccountName, r.TotalCredit - r.TotalDebit)).ToList();
         var equity = raw.Where(r => r.TypeName == "Equity")
             .Select(r => new BalanceSheetRow(r.AccountId, r.AccountName, r.TotalCredit - r.TotalDebit)).ToList();
+
+        // Revenue and Expense accounts aren't balance-sheet accounts, but their
+        // net (accumulated profit/loss since inception) has to land *somewhere*
+        // in Equity, or Assets = Liabilities + Equity never holds once anything
+        // has ever posted to P&L. This system never posts a formal "closing
+        // entry" (see Section 5 of the design doc) -- it's a computed plug,
+        // recalculated fresh every time, not a stored/posted balance.
+        var totalRevenue = raw.Where(r => r.TypeName == "Revenue").Sum(r => r.TotalCredit - r.TotalDebit);
+        var totalExpense = raw.Where(r => r.TypeName == "Expense").Sum(r => r.TotalDebit - r.TotalCredit);
+        var netIncome = totalRevenue - totalExpense;
+        if (netIncome != 0)
+            equity = equity.Append(new BalanceSheetRow(0, "Retained Earnings (net income to date)", netIncome)).ToList();
 
         return new BalanceSheetResponse(asOfDate,
             assets, assets.Sum(r => r.Amount),
