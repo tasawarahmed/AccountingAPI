@@ -98,7 +98,7 @@ public class AuthService : IAuthService
 
         var response = new AuthResponse(
             token.Token, token.ExpiresAtUtc, refreshPlainText, refreshExpiresAt,
-            user.UserId, user.Username, user.FullName, access.Permissions, access.HasCompanyWide, access.BranchIds);
+            user.UserId, user.Username, user.FullName, access.Permissions, access.HasCompanyWide, access.BranchIds, access.CostCenterIds);
 
         return (response, refreshHash, refreshExpiresAt);
     }

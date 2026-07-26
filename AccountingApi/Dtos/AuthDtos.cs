@@ -16,5 +16,6 @@ public record AuthResponse(
     string FullName,
     IReadOnlyList<string> Permissions,
     bool HasCompanyWideBranchAccess,
-    IReadOnlyList<int> AccessibleBranchIds
+    IReadOnlyList<int> AccessibleBranchIds,
+    IReadOnlyList<int> AccessibleCostCenterIds
 );

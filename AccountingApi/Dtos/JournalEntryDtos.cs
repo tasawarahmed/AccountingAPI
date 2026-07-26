@@ -68,7 +68,41 @@ public record JournalEntryListItem(
     string? Narration
 );
 
-public record JournalEntryListQuery(int? BranchId, int? CostCenterId, int? JobId, int? PeriodId, string? Status, DateOnly? FromDate, DateOnly? ToDate);
+/// <summary>
+/// FromDate/ToDate filter EntryDate. CreatedAtFrom/CreatedAtTo and
+/// PostedAtFrom/PostedAtTo filter the timestamp columns as ranges rather
+/// than exact matches -- CreatedAt/PostedAt carry second-or-finer precision,
+/// so an exact-match filter would almost never hit anything a caller could
+/// predict in advance.
+/// </summary>
+public record JournalEntryListQuery(
+    int? BranchId, int? CostCenterId, int? JobId, int? PeriodId, string? Status,
+    DateOnly? FromDate, DateOnly? ToDate,
+    string? EntryNo, int? TransactionTypeId, int? CreatedBy, int? PostedBy,
+    DateTime? CreatedAtFrom, DateTime? CreatedAtTo, DateTime? PostedAtFrom, DateTime? PostedAtTo
+);
+
+/// <summary>
+/// A flat, filterable view over every line of every entry -- unlike
+/// JournalEntryLineResponse (nested inside a single JournalEntryResponse,
+/// where the parent already supplies context), this carries its own parent
+/// entry's identifying fields since it can return lines from many entries
+/// at once.
+/// </summary>
+public record JournalEntryLineListItem(
+    int JournalEntryLineId, int JournalEntryId, string EntryNo, DateOnly EntryDate, string Status,
+    short LineNos, int AccountId, string AccountCode, string AccountName,
+    int? BranchId, int? CostCenterId, string? CostCenterName, int? JobId, string? JobName,
+    int? PartyId, string? PartyName, decimal DebitAmount, decimal CreditAmount, string? Description
+);
+
+/// <summary>
+/// BranchId filters each line's *effective* branch (its own override if set,
+/// otherwise the parent entry's branch) -- not just lines with an explicit
+/// override -- so it behaves the same way branch filtering does everywhere
+/// else in this API.
+/// </summary>
+public record JournalEntryLineListQuery(int? JournalEntryId, int? AccountId, int? BranchId, int? CostCenterId, int? JobId, int? PartyId);
 
 /// <summary>
 /// Transfers value between any two organizational units -- Head Office and a

@@ -23,14 +23,16 @@ public class JobsController : ControllerBase
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<JobResponse>>> List(
-        [FromQuery] int? branchId, [FromQuery] string? status, CancellationToken ct)
+        [FromQuery] int? branchId, [FromQuery] int? costCenterId, [FromQuery] string? status, CancellationToken ct)
     {
-        if (branchId is not null)
+        if (costCenterId is not null)
+            _currentUser.EnsureCostCenterAccess(branchId ?? 0, costCenterId.Value);
+        else if (branchId is not null)
             _currentUser.EnsureBranchAccess(branchId.Value);
         else if (!_currentUser.HasCompanyWideBranchAccess)
-            throw new ValidationException("Your access is limited to specific branches or cost centers -- pass a branchId filter.");
+            throw new ValidationException("Your access is limited to specific branches or cost centers -- pass a branchId or costCenterId filter.");
 
-        return Ok(await _jobService.ListAsync(branchId, status, ct));
+        return Ok(await _jobService.ListAsync(branchId, costCenterId, status, ct));
     }
 
     [HttpGet("{jobId:int}")]

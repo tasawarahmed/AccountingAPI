@@ -26,3 +26,15 @@ public record ChequeResponse(int ChequeId, string ChequeNo, DateOnly ChequeDate,
     string? DrawnOnBank, int PartyId, string PartyName, int? CostCenterId, string? CostCenterName, int? JobId,
     string? JobName, int BranchId, int BankAccountId, string Status, DateOnly IssueOrReceiveDate,
     DateOnly? ClearedDate, DateOnly? BouncedDate, int InitialJournalEntryId, int? ClearingJournalEntryId);
+
+/// <summary>
+/// IssueOrReceiveDate and BouncedDate filter as ranges (From/To, either end
+/// optional) rather than exact matches, matching every other date filter in
+/// this API.
+/// </summary>
+public record ChequeListQuery(
+    string? Direction, string? Status, int? PartyId, int? BankAccountId,
+    int? BranchId, int? CostCenterId, int? JobId,
+    DateOnly? IssueOrReceiveDateFrom, DateOnly? IssueOrReceiveDateTo,
+    DateOnly? BouncedDateFrom, DateOnly? BouncedDateTo
+);

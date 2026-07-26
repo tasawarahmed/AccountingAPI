@@ -5,7 +5,8 @@ namespace AccountingApi.Dtos;
 public record AccountCreateRequest(string AccountCode, string AccountName, int AccountTypeId,
     int? ParentAccountId, bool IsControlAccount, bool AllowDirectPosting);
 
-public record AccountUpdateRequest(string AccountName, bool IsControlAccount, bool AllowDirectPosting, bool IsActive);
+/// <summary>Partial update -- see BranchUpdateRequest (AdminDtos.cs) for the omitted-vs-null rule.</summary>
+public record AccountUpdateRequest(string? AccountName, bool? IsControlAccount, bool? AllowDirectPosting, bool? IsActive);
 
 public record AccountResponse(int AccountId, string AccountCode, string AccountName, int AccountTypeId,
     string AccountTypeName, string NormalBalance, int? ParentAccountId, bool IsControlAccount,

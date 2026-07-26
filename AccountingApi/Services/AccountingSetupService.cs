@@ -72,8 +72,11 @@ public class AccountService : IAccountService
     {
         using var conn = await _db.OpenConnectionAsync(ct);
         var rows = await conn.ExecuteAsync(
-            @"UPDATE ChartOfAccounts SET AccountName = @AccountName, IsControlAccount = @IsControlAccount,
-                     AllowDirectPosting = @AllowDirectPosting, IsActive = @IsActive
+            @"UPDATE ChartOfAccounts SET
+                     AccountName = COALESCE(@AccountName, AccountName),
+                     IsControlAccount = COALESCE(@IsControlAccount, IsControlAccount),
+                     AllowDirectPosting = COALESCE(@AllowDirectPosting, AllowDirectPosting),
+                     IsActive = COALESCE(@IsActive, IsActive)
               WHERE AccountId = @accountId",
             new { accountId, request.AccountName, request.IsControlAccount, request.AllowDirectPosting, request.IsActive });
 
@@ -182,7 +185,7 @@ public class PeriodService : IPeriodService
 
 public interface IJobService
 {
-    Task<IReadOnlyList<JobResponse>> ListAsync(int? branchId, string? status, CancellationToken ct = default);
+    Task<IReadOnlyList<JobResponse>> ListAsync(int? branchId, int? costCenterId, string? status, CancellationToken ct = default);
     Task<JobResponse> GetAsync(int jobId, CancellationToken ct = default);
     Task<JobResponse> CreateAsync(JobCreateRequest request, CancellationToken ct = default);
     Task<JobResponse> CloseAsync(int jobId, JobCloseRequest request, int userId, CancellationToken ct = default);
@@ -207,17 +210,18 @@ public class JobService : IJobService
         JOIN CostCenters cc ON cc.CostCenterId = j.CostCenterId
         JOIN Parties p ON p.PartyId = j.ClientId";
 
-    public async Task<IReadOnlyList<JobResponse>> ListAsync(int? branchId, string? status, CancellationToken ct = default)
+    public async Task<IReadOnlyList<JobResponse>> ListAsync(int? branchId, int? costCenterId, string? status, CancellationToken ct = default)
     {
         using var conn = await _db.OpenConnectionAsync(ct);
         var sql = SelectSql;
         var conditions = new List<string>();
         if (branchId is not null) conditions.Add("j.BranchId = @branchId");
+        if (costCenterId is not null) conditions.Add("j.CostCenterId = @costCenterId");
         if (status is not null) conditions.Add("j.Status = @status");
         if (conditions.Count > 0) sql += " WHERE " + string.Join(" AND ", conditions);
         sql += " ORDER BY j.CreatedAt DESC";
 
-        var rows = await conn.QueryAsync<JobResponse>(sql, new { branchId, status });
+        var rows = await conn.QueryAsync<JobResponse>(sql, new { branchId, costCenterId, status });
         return rows.ToList();
     }
 

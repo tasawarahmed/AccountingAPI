@@ -16,6 +16,7 @@ public interface IJournalEntryService
     Task<JournalEntryResponse> CreateDraftAsync(JournalEntryCreateRequest request, int createdByUserId, CancellationToken ct = default);
     Task<JournalEntryResponse> GetAsync(int journalEntryId, CancellationToken ct = default);
     Task<IReadOnlyList<JournalEntryListItem>> ListAsync(JournalEntryListQuery query, CancellationToken ct = default);
+    Task<IReadOnlyList<JournalEntryLineListItem>> ListLinesAsync(JournalEntryLineListQuery query, CancellationToken ct = default);
     Task<JournalEntryResponse> UpdateDraftAsync(int journalEntryId, JournalEntryCreateRequest request, CancellationToken ct = default);
     Task VoidDraftAsync(int journalEntryId, CancellationToken ct = default);
     Task<JournalEntryResponse> PostAsync(int journalEntryId, int postedByUserId, CancellationToken ct = default);
@@ -200,9 +201,49 @@ public class JournalEntryService : IJournalEntryService
             sql += " AND EXISTS (SELECT 1 FROM JournalEntryLines jel WHERE jel.JournalEntryId = je.JournalEntryId AND jel.CostCenterId = @CostCenterId)";
         if (query.JobId is not null)
             sql += " AND EXISTS (SELECT 1 FROM JournalEntryLines jel WHERE jel.JournalEntryId = je.JournalEntryId AND jel.JobId = @JobId)";
+        if (query.EntryNo is not null) sql += " AND je.EntryNo = @EntryNo";
+        if (query.TransactionTypeId is not null) sql += " AND je.TransactionTypeId = @TransactionTypeId";
+        if (query.CreatedBy is not null) sql += " AND je.CreatedBy = @CreatedBy";
+        if (query.PostedBy is not null) sql += " AND je.PostedBy = @PostedBy";
+        if (query.CreatedAtFrom is not null) sql += " AND je.CreatedAt >= @CreatedAtFrom";
+        if (query.CreatedAtTo is not null) sql += " AND je.CreatedAt <= @CreatedAtTo";
+        if (query.PostedAtFrom is not null) sql += " AND je.PostedAt >= @PostedAtFrom";
+        if (query.PostedAtTo is not null) sql += " AND je.PostedAt <= @PostedAtTo";
         sql += " ORDER BY je.EntryDate DESC, je.JournalEntryId DESC";
 
         var rows = await conn.QueryAsync<JournalEntryListItem>(sql, query);
+        return rows.ToList();
+    }
+
+    public async Task<IReadOnlyList<JournalEntryLineListItem>> ListLinesAsync(JournalEntryLineListQuery query, CancellationToken ct = default)
+    {
+        using var conn = await _db.OpenConnectionAsync(ct);
+
+        var sql = @"
+            SELECT jel.JournalEntryLineId, jel.JournalEntryId, je.EntryNo, je.EntryDate, je.Status,
+                   jel.LineNos, jel.AccountId, a.AccountCode, a.AccountName,
+                   jel.BranchId, jel.CostCenterId, cc.CostCenterName, jel.JobId, j.JobName,
+                   jel.PartyId, p.PartyName, jel.DebitAmount, jel.CreditAmount, jel.Description
+            FROM JournalEntryLines jel
+            JOIN JournalEntries je ON je.JournalEntryId = jel.JournalEntryId
+            JOIN ChartOfAccounts a ON a.AccountId = jel.AccountId
+            LEFT JOIN CostCenters cc ON cc.CostCenterId = jel.CostCenterId
+            LEFT JOIN Jobs j ON j.JobId = jel.JobId
+            LEFT JOIN Parties p ON p.PartyId = jel.PartyId
+            WHERE 1 = 1";
+
+        if (query.JournalEntryId is not null) sql += " AND jel.JournalEntryId = @JournalEntryId";
+        if (query.AccountId is not null) sql += " AND jel.AccountId = @AccountId";
+        // Effective branch: the line's own override if set, otherwise the
+        // parent entry's branch -- matches how branch filtering behaves
+        // everywhere else in this API (reports, the entries list, etc.).
+        if (query.BranchId is not null) sql += " AND COALESCE(jel.BranchId, je.BranchId) = @BranchId";
+        if (query.CostCenterId is not null) sql += " AND jel.CostCenterId = @CostCenterId";
+        if (query.JobId is not null) sql += " AND jel.JobId = @JobId";
+        if (query.PartyId is not null) sql += " AND jel.PartyId = @PartyId";
+        sql += " ORDER BY je.EntryDate DESC, je.JournalEntryId DESC, jel.LineNos ASC";
+
+        var rows = await conn.QueryAsync<JournalEntryLineListItem>(sql, query);
         return rows.ToList();
     }
 

@@ -30,7 +30,10 @@ public class JournalEntriesController : ControllerBase
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<JournalEntryListItem>>> List(
         [FromQuery] int? branchId, [FromQuery] int? costCenterId, [FromQuery] int? jobId, [FromQuery] int? periodId,
-        [FromQuery] string? status, [FromQuery] DateOnly? fromDate, [FromQuery] DateOnly? toDate, CancellationToken ct)
+        [FromQuery] string? status, [FromQuery] DateOnly? fromDate, [FromQuery] DateOnly? toDate,
+        [FromQuery] string? entryNo, [FromQuery] int? transactionTypeId, [FromQuery] int? createdBy, [FromQuery] int? postedBy,
+        [FromQuery] DateTime? createdAtFrom, [FromQuery] DateTime? createdAtTo,
+        [FromQuery] DateTime? postedAtFrom, [FromQuery] DateTime? postedAtTo, CancellationToken ct)
     {
         if (jobId is not null)
         {
@@ -50,8 +53,46 @@ public class JournalEntriesController : ControllerBase
             throw new ValidationException("Your access is limited to specific branches or cost centers -- pass a branchId, costCenterId, or jobId filter.");
         }
 
-        var query = new JournalEntryListQuery(branchId, costCenterId, jobId, periodId, status, fromDate, toDate);
+        var query = new JournalEntryListQuery(branchId, costCenterId, jobId, periodId, status, fromDate, toDate,
+            entryNo, transactionTypeId, createdBy, postedBy, createdAtFrom, createdAtTo, postedAtFrom, postedAtTo);
         return Ok(await _journalEntryService.ListAsync(query, ct));
+    }
+
+    /// <summary>
+    /// A flat, filterable view across every line of every entry -- for
+    /// questions the header-level list can't answer directly, like "every
+    /// line ever posted to this account for this cost center."
+    /// </summary>
+    [HttpGet("lines")]
+    public async Task<ActionResult<IReadOnlyList<JournalEntryLineListItem>>> ListLines(
+        [FromQuery] int? journalEntryId, [FromQuery] int? accountId, [FromQuery] int? branchId,
+        [FromQuery] int? costCenterId, [FromQuery] int? jobId, [FromQuery] int? partyId, CancellationToken ct)
+    {
+        if (costCenterId is not null)
+        {
+            _currentUser.EnsureCostCenterAccess(branchId ?? 0, costCenterId.Value);
+        }
+        else if (jobId is not null)
+        {
+            var job = await _jobService.GetAsync(jobId.Value, ct);
+            _currentUser.EnsureCostCenterAccess(job.BranchId, job.CostCenterId);
+        }
+        else if (branchId is not null)
+        {
+            _currentUser.EnsureBranchAccess(branchId.Value);
+        }
+        else if (journalEntryId is not null)
+        {
+            var entry = await _journalEntryService.GetAsync(journalEntryId.Value, ct);
+            _currentUser.EnsureBranchAccess(entry.BranchId);
+        }
+        else if (!_currentUser.HasCompanyWideBranchAccess)
+        {
+            throw new ValidationException("Your access is limited to specific branches or cost centers -- pass a branchId, costCenterId, jobId, or journalEntryId filter.");
+        }
+
+        var query = new JournalEntryLineListQuery(journalEntryId, accountId, branchId, costCenterId, jobId, partyId);
+        return Ok(await _journalEntryService.ListLinesAsync(query, ct));
     }
 
     [HttpGet("{journalEntryId:int}")]

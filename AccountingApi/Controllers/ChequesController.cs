@@ -1,3 +1,4 @@
+using AccountingApi.Common;
 using AccountingApi.Dtos;
 using AccountingApi.Security;
 using AccountingApi.Services;
@@ -12,18 +13,39 @@ namespace AccountingApi.Controllers;
 public class ChequesController : ControllerBase
 {
     private readonly IChequeService _chequeService;
+    private readonly IJobService _jobService;
     private readonly ICurrentUser _currentUser;
 
-    public ChequesController(IChequeService chequeService, ICurrentUser currentUser)
+    public ChequesController(IChequeService chequeService, IJobService jobService, ICurrentUser currentUser)
     {
         _chequeService = chequeService;
+        _jobService = jobService;
         _currentUser = currentUser;
     }
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<ChequeResponse>>> List(
-        [FromQuery] string? direction, [FromQuery] string? status, CancellationToken ct)
-        => Ok(await _chequeService.ListAsync(direction, status, ct));
+        [FromQuery] string? direction, [FromQuery] string? status, [FromQuery] int? partyId, [FromQuery] int? bankAccountId,
+        [FromQuery] int? branchId, [FromQuery] int? costCenterId, [FromQuery] int? jobId,
+        [FromQuery] DateOnly? issueOrReceiveDateFrom, [FromQuery] DateOnly? issueOrReceiveDateTo,
+        [FromQuery] DateOnly? bouncedDateFrom, [FromQuery] DateOnly? bouncedDateTo, CancellationToken ct)
+    {
+        if (costCenterId is not null)
+            EnsureChequeAccess(branchId ?? 0, costCenterId);
+        else if (jobId is not null)
+        {
+            var job = await _jobService.GetAsync(jobId.Value, ct);
+            EnsureChequeAccess(job.BranchId, job.CostCenterId);
+        }
+        else if (branchId is not null)
+            _currentUser.EnsureBranchAccess(branchId.Value);
+        else if (!_currentUser.HasCompanyWideBranchAccess)
+            throw new ValidationException("Your access is limited to specific branches or cost centers -- pass a branchId, costCenterId, or jobId filter.");
+
+        var query = new ChequeListQuery(direction, status, partyId, bankAccountId, branchId, costCenterId, jobId,
+            issueOrReceiveDateFrom, issueOrReceiveDateTo, bouncedDateFrom, bouncedDateTo);
+        return Ok(await _chequeService.ListAsync(query, ct));
+    }
 
     [HttpGet("{chequeId:int}")]
     public async Task<ActionResult<ChequeResponse>> Get(int chequeId, CancellationToken ct)

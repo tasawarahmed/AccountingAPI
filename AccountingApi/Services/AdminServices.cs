@@ -56,17 +56,8 @@ public class BranchService : IBranchService
             @"INSERT INTO Branches (CompanyId, BranchCode, BranchName, Address, Email, ContactPerson, ContactNumber, IsHeadOffice)
               OUTPUT INSERTED.BranchId
               VALUES (@companyId, @BranchCode, @BranchName, @Address, @Email, @ContactPerson, @ContactNumber, @IsHeadOffice)",
-            new
-            {
-                companyId,
-                request.BranchCode,
-                request.BranchName,
-                request.Address,
-                request.Email,
-                request.ContactPerson,
-                request.ContactNumber,
-                request.IsHeadOffice
-            });
+            new { companyId, request.BranchCode, request.BranchName, request.Address, request.Email,
+                  request.ContactPerson, request.ContactNumber, request.IsHeadOffice });
 
         return await GetAsync(newId, ct);
     }
@@ -75,19 +66,16 @@ public class BranchService : IBranchService
     {
         using var conn = await _db.OpenConnectionAsync(ct);
         var rows = await conn.ExecuteAsync(
-            @"UPDATE Branches SET BranchName = @BranchName, Address = @Address, Email = @Email,
-                     ContactPerson = @ContactPerson, ContactNumber = @ContactNumber, IsActive = @IsActive
+            @"UPDATE Branches SET
+                     BranchName = COALESCE(@BranchName, BranchName),
+                     Address = COALESCE(@Address, Address),
+                     Email = COALESCE(@Email, Email),
+                     ContactPerson = COALESCE(@ContactPerson, ContactPerson),
+                     ContactNumber = COALESCE(@ContactNumber, ContactNumber),
+                     IsActive = COALESCE(@IsActive, IsActive)
               WHERE BranchId = @branchId",
-            new
-            {
-                branchId,
-                request.BranchName,
-                request.Address,
-                request.Email,
-                request.ContactPerson,
-                request.ContactNumber,
-                request.IsActive
-            });
+            new { branchId, request.BranchName, request.Address, request.Email,
+                  request.ContactPerson, request.ContactNumber, request.IsActive });
 
         if (rows == 0) throw NotFoundException.For("Branch", branchId);
         return await GetAsync(branchId, ct);
@@ -158,7 +146,10 @@ public class CostCenterService : ICostCenterService
     {
         using var conn = await _db.OpenConnectionAsync(ct);
         var rows = await conn.ExecuteAsync(
-            "UPDATE CostCenters SET CostCenterName = @CostCenterName, IsActive = @IsActive WHERE CostCenterId = @costCenterId",
+            @"UPDATE CostCenters SET
+                     CostCenterName = COALESCE(@CostCenterName, CostCenterName),
+                     IsActive = COALESCE(@IsActive, IsActive)
+              WHERE CostCenterId = @costCenterId",
             new { costCenterId, request.CostCenterName, request.IsActive });
 
         if (rows == 0) throw NotFoundException.For("CostCenter", costCenterId);
@@ -220,8 +211,12 @@ public class PartyService : IPartyService
     {
         using var conn = await _db.OpenConnectionAsync(ct);
         var rows = await conn.ExecuteAsync(
-            @"UPDATE Parties SET PartyName = @PartyName, Address = @Address, Email = @Email,
-                     ContactNumber = @ContactNumber, IsActive = @IsActive
+            @"UPDATE Parties SET
+                     PartyName = COALESCE(@PartyName, PartyName),
+                     Address = COALESCE(@Address, Address),
+                     Email = COALESCE(@Email, Email),
+                     ContactNumber = COALESCE(@ContactNumber, ContactNumber),
+                     IsActive = COALESCE(@IsActive, IsActive)
               WHERE PartyId = @partyId",
             new { partyId, request.PartyName, request.Address, request.Email, request.ContactNumber, request.IsActive });
 
@@ -290,7 +285,11 @@ public class RoleService : IRoleService
         if (role is null) throw NotFoundException.For("Role", roleId);
         if (role.IsSystemRole) throw new ConflictException("Built-in system roles cannot be renamed or redescribed.");
 
-        await conn.ExecuteAsync("UPDATE Roles SET RoleName = @RoleName, Description = @Description WHERE RoleId = @roleId",
+        await conn.ExecuteAsync(
+            @"UPDATE Roles SET
+                     RoleName = COALESCE(@RoleName, RoleName),
+                     Description = COALESCE(@Description, Description)
+              WHERE RoleId = @roleId",
             new { roleId, request.RoleName, request.Description });
         return await GetRoleAsync(roleId, ct);
     }
@@ -396,7 +395,10 @@ public class UserService : IUserService
     {
         using var conn = await _db.OpenConnectionAsync(ct);
         var rows = await conn.ExecuteAsync(
-            @"UPDATE Users SET FullName = @FullName, DefaultBranchId = @DefaultBranchId, IsActive = @IsActive,
+            @"UPDATE Users SET
+                     FullName = COALESCE(@FullName, FullName),
+                     DefaultBranchId = COALESCE(@DefaultBranchId, DefaultBranchId),
+                     IsActive = COALESCE(@IsActive, IsActive),
                      UpdatedAt = SYSUTCDATETIME()
               WHERE UserId = @userId",
             new { userId, request.FullName, request.DefaultBranchId, request.IsActive });

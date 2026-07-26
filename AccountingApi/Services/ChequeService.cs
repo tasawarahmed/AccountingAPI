@@ -7,7 +7,7 @@ namespace AccountingApi.Services;
 
 public interface IChequeService
 {
-    Task<IReadOnlyList<ChequeResponse>> ListAsync(string? direction, string? status, CancellationToken ct = default);
+    Task<IReadOnlyList<ChequeResponse>> ListAsync(ChequeListQuery query, CancellationToken ct = default);
     Task<ChequeResponse> GetAsync(int chequeId, CancellationToken ct = default);
     Task<ChequeResponse> ReceiveAsync(ChequeReceiveRequest request, int userId, CancellationToken ct = default);
     Task<ChequeResponse> IssueAsync(ChequeIssueRequest request, int userId, CancellationToken ct = default);
@@ -35,17 +35,26 @@ public class ChequeService : IChequeService
         LEFT JOIN CostCenters cc ON cc.CostCenterId = c.CostCenterId
         LEFT JOIN Jobs j ON j.JobId = c.JobId";
 
-    public async Task<IReadOnlyList<ChequeResponse>> ListAsync(string? direction, string? status, CancellationToken ct = default)
+    public async Task<IReadOnlyList<ChequeResponse>> ListAsync(ChequeListQuery query, CancellationToken ct = default)
     {
         using var conn = await _db.OpenConnectionAsync(ct);
         var sql = SelectSql;
         var conditions = new List<string>();
-        if (direction is not null) conditions.Add("c.Direction = @direction");
-        if (status is not null) conditions.Add("c.Status = @status");
+        if (query.Direction is not null) conditions.Add("c.Direction = @Direction");
+        if (query.Status is not null) conditions.Add("c.Status = @Status");
+        if (query.PartyId is not null) conditions.Add("c.PartyId = @PartyId");
+        if (query.BankAccountId is not null) conditions.Add("c.BankAccountId = @BankAccountId");
+        if (query.BranchId is not null) conditions.Add("c.BranchId = @BranchId");
+        if (query.CostCenterId is not null) conditions.Add("c.CostCenterId = @CostCenterId");
+        if (query.JobId is not null) conditions.Add("c.JobId = @JobId");
+        if (query.IssueOrReceiveDateFrom is not null) conditions.Add("c.IssueOrReceiveDate >= @IssueOrReceiveDateFrom");
+        if (query.IssueOrReceiveDateTo is not null) conditions.Add("c.IssueOrReceiveDate <= @IssueOrReceiveDateTo");
+        if (query.BouncedDateFrom is not null) conditions.Add("c.BouncedDate >= @BouncedDateFrom");
+        if (query.BouncedDateTo is not null) conditions.Add("c.BouncedDate <= @BouncedDateTo");
         if (conditions.Count > 0) sql += " WHERE " + string.Join(" AND ", conditions);
         sql += " ORDER BY c.ChequeDate DESC";
 
-        var rows = await conn.QueryAsync<ChequeResponse>(sql, new { direction, status });
+        var rows = await conn.QueryAsync<ChequeResponse>(sql, query);
         return rows.ToList();
     }
 

@@ -282,3 +282,29 @@ public class Cheque
     public int? ClearingJournalEntryId { get; set; }
     public DateTime CreatedAt { get; set; }
 }
+
+public class Equipment
+{
+    public int EquipmentId { get; set; }
+    public string EquipmentCode { get; set; } = "";
+    public string EquipmentName { get; set; } = "";
+    public string UOM { get; set; } = "Unit";
+    public bool IsActive { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+public class EquipmentMovement
+{
+    public int EquipmentMovementId { get; set; }
+    public int EquipmentId { get; set; }
+    public DateOnly TransactionDate { get; set; }
+    public int BranchId { get; set; }
+    public int? CostCenterId { get; set; }
+    public int? JobId { get; set; }
+    public string MovementType { get; set; } = ""; // StoreIn|IssueToJob|ReturnToStore|TransferBetweenJobs
+    public decimal QtyIn { get; set; }
+    public decimal QtyOut { get; set; }
+    public string? Notes { get; set; }
+    public int CreatedByUserId { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
