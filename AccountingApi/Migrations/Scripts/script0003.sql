@@ -30,7 +30,10 @@ GO
    back to the base table.
    ============================================================================ */
 
-CREATE INDEX IX_JournalEntries_StatusEntryDate
-    ON JournalEntries(Status, EntryDate)
-    INCLUDE (BranchId, PeriodId, TransactionTypeId);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_JournalEntries_StatusEntryDate' AND object_id = OBJECT_ID(N'JournalEntries'))
+BEGIN
+    CREATE INDEX IX_JournalEntries_StatusEntryDate
+        ON JournalEntries(Status, EntryDate)
+        INCLUDE (BranchId, PeriodId, TransactionTypeId);
+END
 GO

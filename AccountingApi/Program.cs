@@ -8,15 +8,26 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using Serilog;
 
 DapperTypeHandlerRegistration.RegisterAll();
 
+// ---------------------------------------------------------------------
+// Configure Serilog
+// ---------------------------------------------------------------------
+Log.Logger = new LoggerConfiguration()
+    .MinimumLevel.Debug()
+    .WriteTo.Console()
+    .WriteTo.File("App_Data/app-log-.txt", rollingInterval: RollingInterval.Day)
+    .CreateLogger();
+
 var builder = WebApplication.CreateBuilder(args);
 
+// Replace default logging with Serilog
+builder.Host.UseSerilog();
+
 // ---------------------------------------------------------------------
-// Fail fast: refuse to start without the secrets it needs. Both are
-// deliberately absent from appsettings.json -- see README.md
-// "Configuration & secrets" for how to supply them.
+// Fail fast: refuse to start without the secrets it needs.
 // ---------------------------------------------------------------------
 var connectionString = builder.Configuration.GetConnectionString("Default");
 if (string.IsNullOrWhiteSpace(connectionString))
@@ -24,8 +35,7 @@ if (string.IsNullOrWhiteSpace(connectionString))
     throw new InvalidOperationException(
         "ConnectionStrings:Default is not configured. Set it via the ConnectionStrings__Default " +
         "environment variable, 'dotnet user-secrets set ConnectionStrings:Default \"...\"', or a " +
-        "git-ignored appsettings.Development.json (copy appsettings.Development.json.example to get started). " +
-        "See README.md - Configuration & secrets.");
+        "git-ignored appsettings.Development.json. See README.md - Configuration & secrets.");
 }
 
 var jwtSigningKey = builder.Configuration["Jwt:SigningKey"];
@@ -72,10 +82,6 @@ builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
-        // Without this, the handler silently remaps short claim types like
-        // "sub" and "unique_name" to legacy long-form XML namespace URIs on
-        // the validated principal -- so code reading JwtRegisteredClaimNames.Sub
-        // (as CurrentUser does) finds nothing, even though the token has it.
         options.MapInboundClaims = false;
         options.TokenValidationParameters = new TokenValidationParameters
         {
@@ -90,8 +96,7 @@ builder.Services
         };
     });
 
-// Dynamic permission policies -- see Security/PermissionAuthorization.cs.
-// New permission codes in the Permissions table never require a Program.cs change.
+// Dynamic permission policies
 builder.Services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
 builder.Services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
 builder.Services.AddAuthorization();
@@ -122,11 +127,22 @@ builder.Services.AddSwaggerGen(options =>
     options.AddSecurityRequirement(new OpenApiSecurityRequirement { { securityScheme, Array.Empty<string>() } });
 });
 
+// ---------------------------------------------------------------------
+// Add CORS policy (Angular dev server)
+// ---------------------------------------------------------------------
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AllowAngular",
+        policy => policy
+            .WithOrigins("http://localhost:4200")
+            .AllowAnyHeader()
+            .AllowAnyMethod());
+});
+
 var app = builder.Build();
 
 // ---------------------------------------------------------------------
-// Startup: bring the database up to date before serving any traffic.
-// Checks current schema state and applies any pending numbered scripts.
+// Startup: migrations
 // ---------------------------------------------------------------------
 if (app.Configuration.GetValue("MigrationRunner:RunOnStartup", true))
 {
@@ -137,8 +153,7 @@ if (app.Configuration.GetValue("MigrationRunner:RunOnStartup", true))
     }
     catch (Exception ex)
     {
-        app.Services.GetRequiredService<ILogger<Program>>()
-            .LogCritical(ex, "Database migration failed on startup. Refusing to start.");
+        Log.Fatal(ex, "Database migration failed on startup. Refusing to start.");
         throw;
     }
 }
@@ -152,12 +167,27 @@ app.UseSwagger();
 app.UseSwaggerUI(options =>
 {
     options.SwaggerEndpoint("/swagger/v1/swagger.json", "Accounting API v1");
-    options.RoutePrefix = string.Empty; // serve Swagger UI at the root "/" instead of "/swagger"
+    options.RoutePrefix = string.Empty;
 });
 
 app.UseHttpsRedirection();
+
+// Apply CORS before authentication/authorization
+app.UseCors("AllowAngular");
+
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 
-app.Run();
+try
+{
+    app.Run();
+}
+catch (Exception ex)
+{
+    Log.Fatal(ex, "Application terminated unexpectedly");
+}
+finally
+{
+    Log.CloseAndFlush();
+}

@@ -46,23 +46,26 @@ GO
    1. NEW TABLE: COST CENTERS
    ============================================================================ */
 
-CREATE TABLE CostCenters (
-    CostCenterId    INT IDENTITY(1,1) PRIMARY KEY,
-    BranchId        INT             NOT NULL REFERENCES Branches(BranchId),
-    CostCenterCode  NVARCHAR(20)    NOT NULL,
-    CostCenterName  NVARCHAR(150)   NOT NULL,
-    IsActive        BIT             NOT NULL DEFAULT 1,
-    CreatedAt       DATETIME2       NOT NULL DEFAULT SYSUTCDATETIME(),
-    -- A cost center's code only needs to be unique within its own branch --
-    -- "ENT" can exist at both the Lahore and Karachi branches as two
-    -- distinct rows, mirroring how Branches.BranchCode is unique per Company.
-    CONSTRAINT UQ_CostCenters_BranchCode UNIQUE (BranchId, CostCenterCode),
-    -- Lets other tables declare a composite FK of (CostCenterId, BranchId) --
-    -- trivially satisfiable since CostCenterId is already unique alone, but
-    -- SQL Server requires the referenced column set to have its own unique
-    -- constraint before it can be the target of a composite FK.
-    CONSTRAINT UQ_CostCenters_Id_Branch UNIQUE (CostCenterId, BranchId)
-);
+IF OBJECT_ID(N'CostCenters', N'U') IS NULL
+BEGIN
+    CREATE TABLE CostCenters (
+        CostCenterId    INT IDENTITY(1,1) PRIMARY KEY,
+        BranchId        INT             NOT NULL REFERENCES Branches(BranchId),
+        CostCenterCode  NVARCHAR(20)    NOT NULL,
+        CostCenterName  NVARCHAR(150)   NOT NULL,
+        IsActive        BIT             NOT NULL DEFAULT 1,
+        CreatedAt       DATETIME2       NOT NULL DEFAULT SYSUTCDATETIME(),
+        -- A cost center's code only needs to be unique within its own branch --
+        -- "ENT" can exist at both the Lahore and Karachi branches as two
+        -- distinct rows, mirroring how Branches.BranchCode is unique per Company.
+        CONSTRAINT UQ_CostCenters_BranchCode UNIQUE (BranchId, CostCenterCode),
+        -- Lets other tables declare a composite FK of (CostCenterId, BranchId) --
+        -- trivially satisfiable since CostCenterId is already unique alone, but
+        -- SQL Server requires the referenced column set to have its own unique
+        -- constraint before it can be the target of a composite FK.
+        CONSTRAINT UQ_CostCenters_Id_Branch UNIQUE (CostCenterId, BranchId)
+    );
+END
 GO
 
 /* ============================================================================
@@ -76,23 +79,41 @@ GO
    ============================================================================ */
 
 INSERT INTO CostCenters (BranchId, CostCenterCode, CostCenterName)
-SELECT BranchId, 'GENERAL', 'General / Unassigned'
-FROM Branches;
+SELECT b.BranchId, 'GENERAL', 'General / Unassigned'
+FROM Branches b
+WHERE NOT EXISTS (
+    SELECT 1 FROM CostCenters cc WHERE cc.BranchId = b.BranchId AND cc.CostCenterCode = 'GENERAL'
+);
 GO
 
-ALTER TABLE Jobs ADD CostCenterId INT NULL;
+IF COL_LENGTH(N'Jobs', N'CostCenterId') IS NULL
+BEGIN
+    ALTER TABLE Jobs ADD CostCenterId INT NULL;
+END
 GO
 
-UPDATE j
-SET j.CostCenterId = cc.CostCenterId
-FROM Jobs j
-JOIN CostCenters cc ON cc.BranchId = j.BranchId AND cc.CostCenterCode = 'GENERAL';
+IF EXISTS (SELECT 1 FROM Jobs WHERE CostCenterId IS NULL)
+BEGIN
+    UPDATE j
+    SET j.CostCenterId = cc.CostCenterId
+    FROM Jobs j
+    JOIN CostCenters cc ON cc.BranchId = j.BranchId AND cc.CostCenterCode = 'GENERAL';
+END
 GO
 
-ALTER TABLE Jobs ALTER COLUMN CostCenterId INT NOT NULL;
+IF EXISTS (
+    SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_NAME = 'Jobs' AND COLUMN_NAME = 'CostCenterId' AND IS_NULLABLE = 'YES'
+)
+BEGIN
+    ALTER TABLE Jobs ALTER COLUMN CostCenterId INT NOT NULL;
+END
 GO
 
-ALTER TABLE Jobs ADD CONSTRAINT FK_Jobs_CostCenterId FOREIGN KEY (CostCenterId) REFERENCES CostCenters(CostCenterId);
+IF OBJECT_ID(N'FK_Jobs_CostCenterId', N'F') IS NULL
+BEGIN
+    ALTER TABLE Jobs ADD CONSTRAINT FK_Jobs_CostCenterId FOREIGN KEY (CostCenterId) REFERENCES CostCenters(CostCenterId);
+END
 GO
 
 -- The real integrity guarantee: whatever CostCenterId a job has, its
@@ -100,8 +121,11 @@ GO
 -- existing query/report that reads Jobs.BranchId directly keep working,
 -- with the database itself refusing any insert/update that would let the
 -- two drift apart.
-ALTER TABLE Jobs ADD CONSTRAINT FK_Jobs_CostCenterBranch
-    FOREIGN KEY (CostCenterId, BranchId) REFERENCES CostCenters(CostCenterId, BranchId);
+IF OBJECT_ID(N'FK_Jobs_CostCenterBranch', N'F') IS NULL
+BEGIN
+    ALTER TABLE Jobs ADD CONSTRAINT FK_Jobs_CostCenterBranch
+        FOREIGN KEY (CostCenterId, BranchId) REFERENCES CostCenters(CostCenterId, BranchId);
+END
 GO
 
 /* ============================================================================
@@ -113,22 +137,29 @@ GO
    tied to any one patient/job.
    ============================================================================ */
 
-ALTER TABLE JournalEntryLines ADD CostCenterId INT NULL REFERENCES CostCenters(CostCenterId);
+IF COL_LENGTH(N'JournalEntryLines', N'CostCenterId') IS NULL
+BEGIN
+    ALTER TABLE JournalEntryLines ADD CostCenterId INT NULL REFERENCES CostCenters(CostCenterId);
+END
 GO
 
 -- Partial safety net: catches a mismatch whenever the line also states its
 -- own BranchId explicitly. (Covered fully, including the case where the
 -- line inherits its branch from the entry header, by the trigger below.)
-ALTER TABLE JournalEntryLines ADD CONSTRAINT FK_JELines_CostCenterBranch
-    FOREIGN KEY (CostCenterId, BranchId) REFERENCES CostCenters(CostCenterId, BranchId);
+IF OBJECT_ID(N'FK_JELines_CostCenterBranch', N'F') IS NULL
+BEGIN
+    ALTER TABLE JournalEntryLines ADD CONSTRAINT FK_JELines_CostCenterBranch
+        FOREIGN KEY (CostCenterId, BranchId) REFERENCES CostCenters(CostCenterId, BranchId);
+END
 GO
 
 -- Full safety net: resolves the line's *effective* branch (its own BranchId
 -- override, or the entry header's) and checks the cost center belongs to
 -- it. A composite FK alone can't do this because MATCH SIMPLE semantics
 -- skip the check whenever BranchId is NULL (i.e. exactly the "inherit from
--- header" case this trigger exists to cover).
-CREATE TRIGGER trg_JournalEntryLines_ValidateCostCenterBranch
+-- header" case this trigger exists to cover). CREATE OR ALTER makes this
+-- statement itself safe to re-run without a separate existence check.
+CREATE OR ALTER TRIGGER trg_JournalEntryLines_ValidateCostCenterBranch
 ON JournalEntryLines
 AFTER INSERT, UPDATE
 AS
@@ -157,11 +188,17 @@ GO
    a composite FK alone gives full protection here -- no trigger needed.
    ============================================================================ */
 
-ALTER TABLE MaterialTransactions ADD CostCenterId INT NULL REFERENCES CostCenters(CostCenterId);
+IF COL_LENGTH(N'MaterialTransactions', N'CostCenterId') IS NULL
+BEGIN
+    ALTER TABLE MaterialTransactions ADD CostCenterId INT NULL REFERENCES CostCenters(CostCenterId);
+END
 GO
 
-ALTER TABLE MaterialTransactions ADD CONSTRAINT FK_MaterialTxn_CostCenterBranch
-    FOREIGN KEY (CostCenterId, BranchId) REFERENCES CostCenters(CostCenterId, BranchId);
+IF OBJECT_ID(N'FK_MaterialTxn_CostCenterBranch', N'F') IS NULL
+BEGIN
+    ALTER TABLE MaterialTransactions ADD CONSTRAINT FK_MaterialTxn_CostCenterBranch
+        FOREIGN KEY (CostCenterId, BranchId) REFERENCES CostCenters(CostCenterId, BranchId);
+END
 GO
 
 /* ============================================================================
@@ -170,11 +207,17 @@ GO
    Same reasoning as MaterialTransactions -- BranchId is already NOT NULL here.
    ============================================================================ */
 
-ALTER TABLE Cheques ADD CostCenterId INT NULL REFERENCES CostCenters(CostCenterId);
+IF COL_LENGTH(N'Cheques', N'CostCenterId') IS NULL
+BEGIN
+    ALTER TABLE Cheques ADD CostCenterId INT NULL REFERENCES CostCenters(CostCenterId);
+END
 GO
 
-ALTER TABLE Cheques ADD CONSTRAINT FK_Cheques_CostCenterBranch
-    FOREIGN KEY (CostCenterId, BranchId) REFERENCES CostCenters(CostCenterId, BranchId);
+IF OBJECT_ID(N'FK_Cheques_CostCenterBranch', N'F') IS NULL
+BEGIN
+    ALTER TABLE Cheques ADD CONSTRAINT FK_Cheques_CostCenterBranch
+        FOREIGN KEY (CostCenterId, BranchId) REFERENCES CostCenters(CostCenterId, BranchId);
+END
 GO
 
 /* ============================================================================
@@ -192,59 +235,89 @@ GO
    "inherited branch" case to worry about, so no trigger is needed).
    ============================================================================ */
 
-ALTER TABLE UserRoles ADD CostCenterId INT NULL REFERENCES CostCenters(CostCenterId);
+IF COL_LENGTH(N'UserRoles', N'CostCenterId') IS NULL
+BEGIN
+    ALTER TABLE UserRoles ADD CostCenterId INT NULL REFERENCES CostCenters(CostCenterId);
+END
 GO
 
-ALTER TABLE UserRoles ADD CONSTRAINT CK_UserRoles_CostCenterNeedsBranch
-    CHECK (CostCenterId IS NULL OR BranchId IS NOT NULL);
+IF OBJECT_ID(N'CK_UserRoles_CostCenterNeedsBranch', N'C') IS NULL
+BEGIN
+    ALTER TABLE UserRoles ADD CONSTRAINT CK_UserRoles_CostCenterNeedsBranch
+        CHECK (CostCenterId IS NULL OR BranchId IS NOT NULL);
+END
 GO
 
-ALTER TABLE UserRoles ADD CONSTRAINT FK_UserRoles_CostCenterBranch
-    FOREIGN KEY (CostCenterId, BranchId) REFERENCES CostCenters(CostCenterId, BranchId);
+IF OBJECT_ID(N'FK_UserRoles_CostCenterBranch', N'F') IS NULL
+BEGIN
+    ALTER TABLE UserRoles ADD CONSTRAINT FK_UserRoles_CostCenterBranch
+        FOREIGN KEY (CostCenterId, BranchId) REFERENCES CostCenters(CostCenterId, BranchId);
+END
 GO
 
 -- Replace the old two-tier uniqueness rule with a three-tier one.
-DROP INDEX UQ_UserRoles_WithBranch ON UserRoles;
+IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UQ_UserRoles_WithBranch' AND object_id = OBJECT_ID(N'UserRoles'))
+    DROP INDEX UQ_UserRoles_WithBranch ON UserRoles;
 GO
-DROP INDEX UQ_UserRoles_NoBranch ON UserRoles;
-GO
-
-CREATE UNIQUE INDEX UQ_UserRoles_CompanyWide
-    ON UserRoles(UserId, RoleId)
-    WHERE BranchId IS NULL AND CostCenterId IS NULL;
+IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UQ_UserRoles_NoBranch' AND object_id = OBJECT_ID(N'UserRoles'))
+    DROP INDEX UQ_UserRoles_NoBranch ON UserRoles;
 GO
 
-CREATE UNIQUE INDEX UQ_UserRoles_BranchWide
-    ON UserRoles(UserId, RoleId, BranchId)
-    WHERE BranchId IS NOT NULL AND CostCenterId IS NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UQ_UserRoles_CompanyWide' AND object_id = OBJECT_ID(N'UserRoles'))
+    CREATE UNIQUE INDEX UQ_UserRoles_CompanyWide
+        ON UserRoles(UserId, RoleId)
+        WHERE BranchId IS NULL AND CostCenterId IS NULL;
 GO
 
-CREATE UNIQUE INDEX UQ_UserRoles_CostCenterScoped
-    ON UserRoles(UserId, RoleId, BranchId, CostCenterId)
-    WHERE CostCenterId IS NOT NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UQ_UserRoles_BranchWide' AND object_id = OBJECT_ID(N'UserRoles'))
+    CREATE UNIQUE INDEX UQ_UserRoles_BranchWide
+        ON UserRoles(UserId, RoleId, BranchId)
+        WHERE BranchId IS NOT NULL AND CostCenterId IS NULL;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UQ_UserRoles_CostCenterScoped' AND object_id = OBJECT_ID(N'UserRoles'))
+    CREATE UNIQUE INDEX UQ_UserRoles_CostCenterScoped
+        ON UserRoles(UserId, RoleId, BranchId, CostCenterId)
+        WHERE CostCenterId IS NOT NULL;
 GO
 
 /* ============================================================================
    7. INDEXES
    ============================================================================ */
 
-CREATE INDEX IX_CostCenters_BranchId    ON CostCenters(BranchId);
-CREATE INDEX IX_Jobs_CostCenterId       ON Jobs(CostCenterId);
-CREATE INDEX IX_JELines_CostCenterId    ON JournalEntryLines(CostCenterId) WHERE CostCenterId IS NOT NULL;
-CREATE INDEX IX_MaterialTxn_CostCenterId ON MaterialTransactions(CostCenterId) WHERE CostCenterId IS NOT NULL;
-CREATE INDEX IX_Cheques_CostCenterId    ON Cheques(CostCenterId) WHERE CostCenterId IS NOT NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_CostCenters_BranchId' AND object_id = OBJECT_ID(N'CostCenters'))
+    CREATE INDEX IX_CostCenters_BranchId ON CostCenters(BranchId);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Jobs_CostCenterId' AND object_id = OBJECT_ID(N'Jobs'))
+    CREATE INDEX IX_Jobs_CostCenterId ON Jobs(CostCenterId);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_JELines_CostCenterId' AND object_id = OBJECT_ID(N'JournalEntryLines'))
+    CREATE INDEX IX_JELines_CostCenterId ON JournalEntryLines(CostCenterId) WHERE CostCenterId IS NOT NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_MaterialTxn_CostCenterId' AND object_id = OBJECT_ID(N'MaterialTransactions'))
+    CREATE INDEX IX_MaterialTxn_CostCenterId ON MaterialTransactions(CostCenterId) WHERE CostCenterId IS NOT NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Cheques_CostCenterId' AND object_id = OBJECT_ID(N'Cheques'))
+    CREATE INDEX IX_Cheques_CostCenterId ON Cheques(CostCenterId) WHERE CostCenterId IS NOT NULL;
 GO
 
 /* ============================================================================
    8. SEED DATA: NEW PERMISSION
    ============================================================================ */
 
-INSERT INTO Permissions (PermissionCode, Module, Description) VALUES
-    ('COSTCENTER_MANAGE', 'Admin', 'Create/edit cost centers');
+IF NOT EXISTS (SELECT 1 FROM Permissions WHERE PermissionCode = 'COSTCENTER_MANAGE')
+BEGIN
+    INSERT INTO Permissions (PermissionCode, Module, Description) VALUES
+        ('COSTCENTER_MANAGE', 'Admin', 'Create/edit cost centers');
+END
 GO
 
-INSERT INTO RolePermissions (RoleId, PermissionId)
-SELECT (SELECT RoleId FROM Roles WHERE RoleName = 'Admin'), PermissionId
-FROM Permissions
-WHERE PermissionCode = 'COSTCENTER_MANAGE';
+IF NOT EXISTS (
+    SELECT 1 FROM RolePermissions rp
+    JOIN Roles r ON r.RoleId = rp.RoleId
+    JOIN Permissions p ON p.PermissionId = rp.PermissionId
+    WHERE r.RoleName = 'Admin' AND p.PermissionCode = 'COSTCENTER_MANAGE'
+)
+BEGIN
+    INSERT INTO RolePermissions (RoleId, PermissionId)
+    SELECT (SELECT RoleId FROM Roles WHERE RoleName = 'Admin'), PermissionId
+    FROM Permissions
+    WHERE PermissionCode = 'COSTCENTER_MANAGE';
+END
 GO

@@ -17,6 +17,9 @@
    Change this password immediately after first login
    (POST /api/users/me/change-password) in any real deployment -- it is
    published in this file and is not a secret.
+
+   Already idempotent as originally written -- both blocks below are guarded
+   by IF NOT EXISTS, so no changes were needed here.
    ============================================================================ */
 
 USE AccountingDB;

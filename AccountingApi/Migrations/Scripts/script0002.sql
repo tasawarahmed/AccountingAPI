@@ -49,30 +49,47 @@ GO
    separate elimination step.
    ============================================================================ */
 
-INSERT INTO ChartOfAccounts (AccountCode, AccountName, AccountTypeId, IsControlAccount, AllowDirectPosting)
-SELECT '1400', 'Inter-Unit Current Account', AccountTypeId, 1, 1
-FROM AccountTypes WHERE TypeName = 'Asset';
+IF NOT EXISTS (SELECT 1 FROM ChartOfAccounts WHERE AccountCode = '1400')
+BEGIN
+    INSERT INTO ChartOfAccounts (AccountCode, AccountName, AccountTypeId, IsControlAccount, AllowDirectPosting)
+    SELECT '1400', 'Inter-Unit Current Account', AccountTypeId, 1, 1
+    FROM AccountTypes WHERE TypeName = 'Asset';
+END
 GO
 
 /* ============================================================================
    2. NEW TRANSACTION TYPE
    ============================================================================ */
 
-INSERT INTO TransactionTypes (TypeName) VALUES ('Inter-Unit Transfer');
+IF NOT EXISTS (SELECT 1 FROM TransactionTypes WHERE TypeName = 'Inter-Unit Transfer')
+BEGIN
+    INSERT INTO TransactionTypes (TypeName) VALUES ('Inter-Unit Transfer');
+END
 GO
 
 /* ============================================================================
    3. NEW PERMISSION
    ============================================================================ */
 
-INSERT INTO Permissions (PermissionCode, Module, Description) VALUES
-    ('INTERUNIT_POST', 'Accounting', 'Post transfers between Head Office, Branches, Cost Centers, and Jobs');
+IF NOT EXISTS (SELECT 1 FROM Permissions WHERE PermissionCode = 'INTERUNIT_POST')
+BEGIN
+    INSERT INTO Permissions (PermissionCode, Module, Description) VALUES
+        ('INTERUNIT_POST', 'Accounting', 'Post transfers between Head Office, Branches, Cost Centers, and Jobs');
+END
 GO
 
-INSERT INTO RolePermissions (RoleId, PermissionId)
-SELECT (SELECT RoleId FROM Roles WHERE RoleName = 'Admin'), PermissionId
-FROM Permissions
-WHERE PermissionCode = 'INTERUNIT_POST';
+IF NOT EXISTS (
+    SELECT 1 FROM RolePermissions rp
+    JOIN Roles r ON r.RoleId = rp.RoleId
+    JOIN Permissions p ON p.PermissionId = rp.PermissionId
+    WHERE r.RoleName = 'Admin' AND p.PermissionCode = 'INTERUNIT_POST'
+)
+BEGIN
+    INSERT INTO RolePermissions (RoleId, PermissionId)
+    SELECT (SELECT RoleId FROM Roles WHERE RoleName = 'Admin'), PermissionId
+    FROM Permissions
+    WHERE PermissionCode = 'INTERUNIT_POST';
+END
 GO
 
 /* ============================================================================
@@ -85,12 +102,12 @@ GO
    keeping the original branch-consistency check unchanged. (Modifying a
    trigger a later script itself created is a normal migration -- this does
    not edit script0001.sql's file, only the database object it created.)
+   CREATE OR ALTER TRIGGER replaces the previous DROP TRIGGER + CREATE
+   TRIGGER pair -- it redefines the trigger in place whether or not it
+   already exists, which is what makes this script safe to re-run.
    ============================================================================ */
 
-DROP TRIGGER trg_JournalEntryLines_ValidateCostCenterBranch;
-GO
-
-CREATE TRIGGER trg_JournalEntryLines_ValidateCostCenterBranch
+CREATE OR ALTER TRIGGER trg_JournalEntryLines_ValidateCostCenterBranch
 ON JournalEntryLines
 AFTER INSERT, UPDATE
 AS
